@@ -33,7 +33,8 @@ class ImageGenerator
 
     public function saveAnnouncement(GdImage $canvas, bool $isResult) : string {
         $type = $isResult ? 'results' : 'preview';
-        $timestamp = (new DateTime('now')->format('Ymd-His'));
+        //uniqid() évite que deux images générées dans la même seconde s'écrasent
+        $timestamp = (new DateTime('now'))->format('Ymd-His') . uniqid('-');
         $filePath = $this->container->get('app.public_announcement_img').'/'.$type.'_'.$timestamp.'.png';
 
         if(!imagepng($canvas, $filePath)){
