@@ -7,9 +7,6 @@ use Exception;
 
 class ImageFactory
 {
-    private const int SAT_MAX_ROWS = 10;
-    private const int SUN_MAX_ROWS = 4;
-
     public function __construct(
         private readonly GameRepository $repo,
         private readonly ImageGenerator $serviceGenerate,
@@ -24,14 +21,20 @@ class ImageFactory
             throw new Exception('Aucun match correspondant aux codes transmis');
         }
 
+        //Pour les résultats, on ne garde que les matchs affichables (joués ou forfait).
+        //Sinon un jour sans aucun match joué afficherait son étiquette avec un tableau vide
+        if ($isResult) {
+            $games = array_filter($games, fn($g) => $g->getEtat() === 'JOUE' || $g->getForfait());
+
+            if (empty($games)) {
+                return [];
+            }
+        }
+
         $saturdayGames = array_values(array_filter($games, fn($g) => $g->gameWeekDay() === 'saturday'));
         $sundayGames = array_values(array_filter($games, fn($g) => $g->gameWeekDay() === 'sunday'));
 
-        if (
-            (count($saturdayGames) <= self::SAT_MAX_ROWS)
-            &&
-            (count($sundayGames) <= self::SUN_MAX_ROWS)
-        ) {
+        if ($this->serviceHydrate->fitsOnOneImage(count($saturdayGames), count($sundayGames))) {
             return [$this->generateOneAnnouncment($saturdayGames, $sundayGames, $isResult)];
         }
 
@@ -46,33 +49,20 @@ class ImageFactory
         return $this->serviceGenerate->saveAnnouncement($canvas, $isResult);
     }
 
-    //Sinon on crée deux tableaux et on génère deux images
+    //Sinon on crée une image par jour (samedi puis dimanche) pour garder des annonces lisibles.
+    //Si un jour dépasse à lui seul la capacité d'une image, il est découpé en plusieurs images.
     private function generateMultipleAnnouncment(array $saturday, array $sunday, bool $isResult): array
     {
-        $saturdayInitial = [];
-        $saturdayExceeding = [];
-
-        $sundayInitial = [];
-        $sundayExceeding = [];
-
         $images = [];
+        $maxRows = $this->serviceHydrate->maxRowsForOneDay();
 
-        if (count($saturday) > self::SAT_MAX_ROWS) {
-            $saturdayInitial = array_slice($saturday, 0, self::SAT_MAX_ROWS);
-            $saturdayExceeding = array_slice($saturday, self::SAT_MAX_ROWS);
-        } else {
-            $saturdayInitial = $saturday;
+        foreach (array_chunk($saturday, $maxRows) as $chunk) {
+            $images[] = $this->generateOneAnnouncment($chunk, [], $isResult);
         }
 
-        if (count($sunday) > self::SUN_MAX_ROWS) {
-            $sundayInitial = array_slice($sunday, 0, self::SUN_MAX_ROWS);
-            $sundayExceeding = array_slice($sunday, self::SUN_MAX_ROWS);
-        } else {
-            $sundayInitial = $sunday;
+        foreach (array_chunk($sunday, $maxRows) as $chunk) {
+            $images[] = $this->generateOneAnnouncment([], $chunk, $isResult);
         }
-
-        $images[] = $this->generateOneAnnouncment($saturdayInitial, $sundayInitial, $isResult);
-        $images[] = $this->generateOneAnnouncment($saturdayExceeding, $sundayExceeding, $isResult);
 
         return $images;
     }

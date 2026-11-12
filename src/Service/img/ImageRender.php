@@ -11,13 +11,13 @@ class ImageRender
 {
     private const int ROW_HEIGHT    = 50;
 
-    private const int SAT_HEADER_X    = 926;
-    private const int SAT_HEADER_Y    = 255;
-    private const int SAT_FIRST_ROW_Y = 314;
-
-    private const int SUN_HEADER_X    = 926;
-    private const int SUN_HEADER_Y    = 800;
-    private const int SUN_FIRST_ROW_Y = 860;
+    //Les jours s'enchaînent verticalement : le header du 1er jour est fixe,
+    //celui du jour suivant est placé juste après la dernière ligne du jour précédent
+    private const int HEADER_X          = 926;
+    private const int FIRST_HEADER_Y    = 255;
+    private const int HEADER_TO_ROW     = 59;  //distance entre le haut d'un header et sa 1ère ligne
+    private const int DAY_GAP           = 5;   //espace entre la dernière ligne d'un jour et le header suivant
+    private const int BOTTOM_LIMIT_Y    = 1060; //bas maximum de la dernière ligne (image de 1080px)
 
     private const int COL1_CENTER_X = 107;
     private const int COL2_START_X  = 135;
@@ -41,29 +41,48 @@ class ImageRender
     /** Méthode principale qui va créer les les tableaux des matchs */
     public function drawGames(GdImage $canvas, array $saturdayGames, array $sundayGames, bool $isResult): void
     {
-        if (!empty($saturdayGames)) {
-            //Réalisation du header
-            $this->drawHeader($canvas, self::SAT_HEADER_X, self::SAT_HEADER_Y, 'saturday');
-            $y = self::SAT_FIRST_ROW_Y;
+        $headerY = self::FIRST_HEADER_Y;
 
-            foreach ($saturdayGames as $game) {
+        foreach (['saturday' => $saturdayGames, 'sunday' => $sundayGames] as $day => $games) {
+            if (empty($games)) {
+                continue;
+            }
+
+            //Réalisation du header
+            $this->drawHeader($canvas, self::HEADER_X, $headerY, $day);
+            $y = $headerY + self::HEADER_TO_ROW;
+
+            foreach ($games as $game) {
                 //Réalisation de la ligne de match
                 $this->drawRow($canvas, $y, $game, $isResult);
                 $y += self::ROW_HEIGHT;
             }
+
+            //Le jour suivant commence à la suite
+            $headerY = $y + self::DAY_GAP;
+        }
+    }
+
+    /** Capacité d'une image : nombre maximum de lignes quand un seul jour est affiché */
+    public function maxRowsForOneDay(): int
+    {
+        $available = self::BOTTOM_LIMIT_Y - (self::FIRST_HEADER_Y + self::HEADER_TO_ROW);
+        return intdiv($available, self::ROW_HEIGHT);
+    }
+
+    /** Est-ce que samedi + dimanche tiennent ensemble sur une seule image ?
+     *  Quand les deux jours sont présents, le second header consomme de la place
+     */
+    public function fitsOnOneImage(int $nbSaturday, int $nbSunday): bool
+    {
+        if ($nbSaturday > 0 && $nbSunday > 0) {
+            $available = self::BOTTOM_LIMIT_Y
+                - (self::FIRST_HEADER_Y + self::HEADER_TO_ROW)
+                - (self::DAY_GAP + self::HEADER_TO_ROW);
+            return ($nbSaturday + $nbSunday) <= intdiv($available, self::ROW_HEIGHT);
         }
 
-        if (!empty($sundayGames)) {
-            //Réalisation du header
-            $this->drawHeader($canvas, self::SUN_HEADER_X, self::SUN_HEADER_Y, 'sunday');
-            $y = self::SUN_FIRST_ROW_Y;
-
-            foreach ($sundayGames as $game) {
-                //Réalisation de la ligne de match
-                $this->drawRow($canvas, $y, $game, $isResult);
-                $y += self::ROW_HEIGHT;
-            }
-        }
+        return ($nbSaturday + $nbSunday) <= $this->maxRowsForOneDay();
     }
 
     /**Mes méthodes qui créent la structure du tableau à savoir
